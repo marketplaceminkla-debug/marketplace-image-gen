@@ -42,7 +42,7 @@ function viewFromLocation(): ViewId | null {
 }
 
 export default function Home() {
-  const { session, profile, loading, signOut } = useAuth();
+  const { session, profile, loading, profileLoading, signOut } = useAuth();
   const [view, setView] = useState<ViewId>(() => viewFromLocation() ?? "dash-overview");
   const [templateUploaded, setTemplateUploaded] = useState(false);
   const [pendingImport, setPendingImport] = useState<ProductImage[] | undefined>(undefined);
@@ -280,7 +280,7 @@ export default function Home() {
   }
 
   // ── Auth gates ──
-  if (loading) {
+  if (loading || (session && !profile && profileLoading)) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6 bg-main-bg">
         <Loader2 size={22} className="animate-spin text-slate-400" />

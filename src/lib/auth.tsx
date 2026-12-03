@@ -26,6 +26,8 @@ interface AuthContextValue {
   refreshProfile: () => Promise<void>;
   /** Why the last profile load failed (shown on the pending screen for diagnosis). */
   profileError: string | null;
+  /** True while the profile row is being (re)fetched after sign-in. */
+  profileLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -45,12 +47,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(false);
 
   const loadProfile = useCallback(async (s: Session | null) => {
     if (s?.user) {
+      setProfileLoading(true);
       const res = await fetchProfile(s.user.id);
       setProfile(res.profile);
       setProfileError(res.error);
+      setProfileLoading(false);
     } else {
       setProfile(null);
     }
@@ -75,10 +80,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (active) setLoading(false);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, s) => {
+    // Don't await Supabase calls inside this callback: supabase-js still holds
+    // its auth lock here, so a query would wait on it forever (deadlock right
+    // after a fresh login -> "Data akun gagal dimuat"). Defer to the next tick.
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       if (!active) return;
+      if (s?.user) setProfileLoading(true);
       setSession(s);
-      await loadProfile(s);
+      setTimeout(() => { if (active) loadProfile(s); }, 0);
     });
 
     return () => {
@@ -115,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile, session]);
 
   return (
-    <AuthContext.Provider value={{ session, profile, loading, signIn, signUp, signOut, refreshProfile, profileError }}>
+    <AuthContext.Provider value={{ session, profile, loading, signIn, signUp, signOut, refreshProfile, profileError, profileLoading }}>
       {children}
     </AuthContext.Provider>
   );
