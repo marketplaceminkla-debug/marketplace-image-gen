@@ -11,7 +11,7 @@ import {
   listStoreAccounts, getDailyReport, upsertDailyReport,
   listPendingItemsForStores, addPendingItem, updatePendingItem, updatePendingStatus, deletePendingItem,
   getMonthlyTarget, setMonthlyTarget,
-  formatIDR, buildPicWaMessage, getOpsAutoData, OpsAutoData,
+  formatIDR, buildPicWaMessage, getOpsAutoData, OpsAutoData, storeLabelWithCategory,
 } from "@/lib/reporting";
 import { getAutoReportDataForStores, AutoReportData } from "@/lib/warehouse";
 
@@ -377,6 +377,35 @@ export default function ReportHarianPanel() {
                   <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(100, autoData.revenue_total / target * 100)}%` }} />
                   </div>
+                </div>
+              )}
+
+              {autoData.by_store && autoData.by_store.length > 1 && (
+                <div className="mb-3 rounded-xl border border-slate-700 overflow-hidden">
+                  <p className="text-[11px] text-slate-400 font-medium px-3 pt-2 pb-1">Rincian per toko</p>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-slate-400">
+                        <th className="text-left font-medium px-3 py-1">Toko</th>
+                        <th className="text-right font-medium px-2 py-1">Hari ini</th>
+                        <th className="text-right font-medium px-2 py-1">Order</th>
+                        <th className="text-right font-medium px-3 py-1">Total bulan ini</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {autoData.by_store.map((b) => {
+                        const s = picStores.find((x) => x.id === b.store_account_id);
+                        return (
+                          <tr key={b.store_account_id} className="border-t border-slate-700 text-slate-200">
+                            <td className="px-3 py-1.5">{s ? storeLabelWithCategory(s) : "-"}</td>
+                            <td className="px-2 py-1.5 text-right font-semibold text-white">{formatIDR(b.revenue_today)}</td>
+                            <td className="px-2 py-1.5 text-right">{b.order_count}</td>
+                            <td className="px-3 py-1.5 text-right">{formatIDR(b.revenue_total)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               )}
 

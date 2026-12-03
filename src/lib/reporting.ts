@@ -79,6 +79,12 @@ export function storeDisplayName(s: StoreAccount): string {
 }
 
 /** Label for WA report headers: first non-All category or store name */
+/** "SHOPEE KLA (Laptop/Tablet/AIO)" — store name plus its categories, without the PIC. */
+export function storeLabelWithCategory(s: StoreAccount): string {
+  const cats = s.categories.filter((c) => c !== "All");
+  return cats.length ? `${s.name} (${cats.join("/")})` : s.name;
+}
+
 export function storeReportLabel(s: StoreAccount): string {
   const cat = s.categories.find((c) => c !== "All");
   return cat ?? s.name;
@@ -398,11 +404,15 @@ export function buildReportWaMessage(
 }
 
 /** Build WA report for a PIC (aggregates all their stores) — template v2:
- *  Tim Penjualan + Operasional. */
+ *  Tim Penjualan + Operasional, with a per-store split when the PIC runs
+ *  more than one store. */
 export function buildPicWaMessage(
   picName: string,
   stores: StoreAccount[],
-  autoData: { revenue_today: number; revenue_total: number; revenue_estimate: number; order_count: number },
+  autoData: {
+    revenue_today: number; revenue_total: number; revenue_estimate: number; order_count: number;
+    by_store?: { store_account_id: string; revenue_today: number; revenue_total: number; order_count: number; deal_qty: number }[];
+  },
   ops: OpsAutoData | null,
   pendingCount: number,
   target: number,
@@ -413,53 +423,46 @@ export function buildPicWaMessage(
   const dateStr = `${d}/${m}/${y}`;
   const header = picReportHeader(picName, stores);
   const n = (v: number) => (v > 0 ? String(v) : "-");
-  const list = (text: string) => (text.trim() ? `
-${text.trim()}` : " -");
+  const list = (text: string) => (text.trim() ? `\n${text.trim()}` : " -");
+
+  // Per-store split, so the report shows which store sold what.
+  const storeLines = (autoData.by_store ?? [])
+    .map((b) => {
+      const s = stores.find((x) => x.id === b.store_account_id);
+      if (!s) return "";
+      return (
+        `▪ ${storeLabelWithCategory(s)}\n` +
+        `   Hari ini : ${formatIDR(b.revenue_today)} (${b.order_count} order, ${b.deal_qty} unit)\n` +
+        `   Total Bulan Ini : ${formatIDR(b.revenue_total)}`
+      );
+    })
+    .filter(Boolean);
+  const perStore = storeLines.length > 1 ? `\nRincian per Toko :\n${storeLines.join("\n")}\n` : "";
+
   return (
-    `Report ${header} ${dateStr}
-
-` +
-    `Tim Penjualan : ${header}
-` +
-    `Target Revenue : ${formatIDR(target)}
-` +
-    `Revenue Hari ini : ${formatIDR(autoData.revenue_today)}
-` +
-    `Total Revenue : ${formatIDR(autoData.revenue_total)}
-` +
-    `Estimasi Revenue Akhir Bulan : ${formatIDR(autoData.revenue_estimate)}
-` +
-    `Total Revenue dari Live : ${manual.liveRevenue > 0 ? formatIDR(manual.liveRevenue) : "-"}
-` +
-    `Total Unit Laptop : ${n(manual.unitLaptop)}
-` +
-    `Total Unit Aksesoris : ${n(manual.unitAksesoris)}
-` +
-    `Jumlah Orderan : ${n(autoData.order_count)}
-` +
-    `Jumlah Pending belum SO : ${n(pendingCount)}
-` +
-    `Jumlah Vidio yang di Upload : ${n(manual.videoCount)}
-` +
-    `Loss :${list(manual.lossNotes)}
-
-` +
-    `Operasional :
-` +
-    `Total Jumlah Order Hari ini : ${n(ops?.orders_today ?? 0)}
-` +
-    `Total Pesanan Terkirim : ${n(ops?.orders_shipped ?? 0)}
-` +
-    `Total Pesanan Pending : ${n(ops?.orders_pending ?? 0)}
-` +
-    `Total Retur Yang Masuk : ${n(ops?.retur_today ?? 0)}
-` +
-    `Total Unboxing Vidio Retur : ${n(manual.opsUnboxingRetur)}
-` +
-    `Retur yang belum di Proses : ${n(ops?.retur_unprocessed ?? 0)}
-` +
-    `Total Barang Service : ${n(manual.opsServiceCount)}
-` +
+    `Report ${header} ${dateStr}\n\n` +
+    `Tim Penjualan : ${header}\n` +
+    `Target Revenue : ${formatIDR(target)}\n` +
+    `Revenue Hari ini : ${formatIDR(autoData.revenue_today)}\n` +
+    `Total Revenue : ${formatIDR(autoData.revenue_total)}\n` +
+    `Estimasi Revenue Akhir Bulan : ${formatIDR(autoData.revenue_estimate)}\n` +
+    `Total Revenue dari Live : ${manual.liveRevenue > 0 ? formatIDR(manual.liveRevenue) : "-"}\n` +
+    `Total Unit Laptop : ${n(manual.unitLaptop)}\n` +
+    `Total Unit Aksesoris : ${n(manual.unitAksesoris)}\n` +
+    `Jumlah Orderan : ${n(autoData.order_count)}\n` +
+    `Jumlah Pending belum SO : ${n(pendingCount)}\n` +
+    `Jumlah Vidio yang di Upload : ${n(manual.videoCount)}\n` +
+    `Loss :${list(manual.lossNotes)}\n` +
+    perStore +
+    `\n` +
+    `Operasional :\n` +
+    `Total Jumlah Order Hari ini : ${n(ops?.orders_today ?? 0)}\n` +
+    `Total Pesanan Terkirim : ${n(ops?.orders_shipped ?? 0)}\n` +
+    `Total Pesanan Pending : ${n(ops?.orders_pending ?? 0)}\n` +
+    `Total Retur Yang Masuk : ${n(ops?.retur_today ?? 0)}\n` +
+    `Total Unboxing Vidio Retur : ${n(manual.opsUnboxingRetur)}\n` +
+    `Retur yang belum di Proses : ${n(ops?.retur_unprocessed ?? 0)}\n` +
+    `Total Barang Service : ${n(manual.opsServiceCount)}\n` +
     `Case Operasional yang Muncul :${list(manual.opsCases)}`
   );
 }

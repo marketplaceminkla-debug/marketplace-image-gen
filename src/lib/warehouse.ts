@@ -78,6 +78,15 @@ export interface AutoReportData {
   kombo_garansi: number;
   kombo_non_garansi: number;
   deals: { name: string; qty: number }[];
+  by_store?: StoreBreakdown[]; // per-store split (multi-store PIC reports)
+}
+
+export interface StoreBreakdown {
+  store_account_id: string;
+  revenue_today: number;
+  revenue_total: number;
+  order_count: number;
+  deal_qty: number;
 }
 
 /** Aggregate order data across multiple stores (PIC-level). */
@@ -90,9 +99,9 @@ export async function getAutoReportDataForStores(storeIds: string[], date: strin
   const monthEnd = `${y}-${m}-${String(daysInMonth).padStart(2, "0")}`;
 
   const [{ data: todayOrders }, monthOrders] = await Promise.all([
-    supabase.from("warehouse_orders").select("revenue, kombo_hemat, items, item_qtys").in("store_account_id", storeIds).eq("order_date", date).neq("status", "denied"),
-    fetchAllRows<{ revenue: number }>((from, to) =>
-      supabase.from("warehouse_orders").select("revenue").in("store_account_id", storeIds).gte("order_date", monthStart).lte("order_date", monthEnd).neq("status", "denied").range(from, to)
+    supabase.from("warehouse_orders").select("store_account_id, revenue, kombo_hemat, items, item_qtys").in("store_account_id", storeIds).eq("order_date", date).neq("status", "denied"),
+    fetchAllRows<{ store_account_id: string; revenue: number }>((from, to) =>
+      supabase.from("warehouse_orders").select("store_account_id, revenue").in("store_account_id", storeIds).gte("order_date", monthStart).lte("order_date", monthEnd).neq("status", "denied").range(from, to)
     ),
   ]);
 
@@ -114,7 +123,19 @@ export async function getAutoReportDataForStores(storeIds: string[], date: strin
   const deals = Array.from(dealMap.entries()).map(([name, qty]) => ({ name, qty }));
   const deal_qty = deals.reduce((s, d) => s + d.qty, 0);
   const order_count = (todayOrders ?? []).length;
-  return { revenue_today, revenue_total, revenue_estimate, deal_qty, order_count, kombo_garansi, kombo_non_garansi, deals };
+
+  const by_store: StoreBreakdown[] = storeIds.map((id) => {
+    const today = (todayOrders ?? []).filter((o) => o.store_account_id === id);
+    return {
+      store_account_id: id,
+      revenue_today: today.reduce((s, o) => s + (o.revenue ?? 0), 0),
+      revenue_total: monthOrders.filter((o) => o.store_account_id === id).reduce((s, o) => s + (o.revenue ?? 0), 0),
+      order_count: today.length,
+      deal_qty: today.reduce((s, o) => s + (o.items ?? []).reduce((q: number, name: string, i: number) => q + (name ? (o.item_qtys?.[i] ?? 1) : 0), 0), 0),
+    };
+  });
+
+  return { revenue_today, revenue_total, revenue_estimate, deal_qty, order_count, kombo_garansi, kombo_non_garansi, deals, by_store };
 }
 
 /** Aggregate order data for Report Harian auto-calculation. */
