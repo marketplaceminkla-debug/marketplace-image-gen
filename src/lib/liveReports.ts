@@ -32,6 +32,10 @@ export interface LiveReport {
   updated_at: string;
 }
 
+/** Live hosts — picked from a list so the name is always spelled the same
+ *  (monthly exports group by it). Add new hosts here. */
+export const LIVE_HOSTS = ["Cindy", "Ersa"];
+
 /** Stores the hosts usually go live on at the same time. */
 export const DEFAULT_LIVE_STORES = ["SHOPEE KLA", "TIKTOK TOKPED KLA", "GADGET KLIK"];
 
@@ -90,6 +94,45 @@ export async function listRecentLiveReports(limit = 15): Promise<LiveReport[]> {
     .order("host_name")
     .limit(limit);
   return ((data as LiveReport[]) ?? []).map((r) => ({ ...r, sessions: normalizeSessions(r.sessions) }));
+}
+
+/** All reports in one month ("YYYY-MM"), oldest first — for the Excel export. */
+export async function listLiveReportsForMonth(month: string): Promise<LiveReport[]> {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(y, m, 0).getDate();
+  const { data } = await supabase
+    .from("live_reports")
+    .select("*")
+    .gte("report_date", `${month}-01`)
+    .lte("report_date", `${month}-${String(last).padStart(2, "0")}`)
+    .order("report_date")
+    .order("host_name");
+  return ((data as LiveReport[]) ?? []).map((r) => ({ ...r, sessions: normalizeSessions(r.sessions) }));
+}
+
+/** One row per store per session — the shape of the monthly Excel export. */
+export function liveExportRows(reports: LiveReport[]): Record<string, string | number>[] {
+  const rows: Record<string, string | number>[] = [];
+  for (const r of reports) {
+    r.sessions.forEach((s, i) => {
+      for (const x of s.stores) {
+        rows.push({
+          "Tanggal": r.report_date,
+          "Host": r.host_name,
+          "Sesi": i + 1,
+          "Jam Mulai": s.start || "",
+          "Jam Selesai": s.end || "",
+          "Durasi (jam)": sessionHours(s),
+          "Toko": x.store,
+          "GMV (Rp)": x.gmv || 0,
+          "Jumlah Order": x.orders || 0,
+          "Barang Deal": x.deals.map((d) => `${d.qty}x ${d.name}`).join(", "),
+          "Dicari tapi Tidak Ada": x.missing.split("\n").map((l) => l.trim()).filter(Boolean).join(", "),
+        });
+      }
+    });
+  }
+  return rows;
 }
 
 export async function saveLiveReport(

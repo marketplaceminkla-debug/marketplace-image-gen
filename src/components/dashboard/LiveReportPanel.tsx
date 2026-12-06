@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { Radio, Plus, Trash2, Loader2, Send, Copy, Check, X } from "lucide-react";
+import { Radio, Plus, Trash2, Loader2, Send, Copy, Check, X, FileSpreadsheet } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { listStoreAccounts, storeLabelWithCategory, formatIDR } from "@/lib/reporting";
 import {
   LiveSession, LiveStoreResult, LiveReport, emptySession, emptyStoreResult,
   getLiveReport, listRecentLiveReports, saveLiveReport, buildLiveWaMessage,
-  sessionHours, liveTotals, fmtHours,
+  sessionHours, liveTotals, fmtHours, LIVE_HOSTS, listLiveReportsForMonth, liveExportRows,
 } from "@/lib/liveReports";
 
 const INPUT = "w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand";
@@ -20,10 +20,9 @@ export default function LiveReportPanel() {
   const { profile } = useAuth();
 
   const [date, setDate] = useState(todayISO());
-  const [hostName, setHostName] = useState("");
-  // The name the loaded report belongs to — only changes on blur / history
-  // click, so typing in the name box doesn't wipe what's being filled in.
-  const [hostKey, setHostKey] = useState("");
+  const [hostName, setHostName] = useState(LIVE_HOSTS[0]);
+  const [exportMonth, setExportMonth] = useState(todayISO().slice(0, 7));
+  const [exporting, setExporting] = useState(false);
   const [sessions, setSessions] = useState<LiveSession[]>([emptySession()]);
   const [storeOptions, setStoreOptions] = useState<string[]>([]);
   const [recent, setRecent] = useState<LiveReport[]>([]);
@@ -36,10 +35,11 @@ export default function LiveReportPanel() {
   const [waText, setWaText] = useState("");
   const [copied, setCopied] = useState(false);
 
-  // Host name defaults to the logged-in person's name.
+  // If the logged-in account is one of the hosts, pick them by default.
   useEffect(() => {
-    if (!hostKey && profile?.full_name) { setHostName(profile.full_name); setHostKey(profile.full_name); }
-  }, [profile, hostKey]);
+    const me = LIVE_HOSTS.find((h) => h.toLowerCase() === (profile?.full_name ?? "").trim().toLowerCase());
+    if (me) setHostName(me);
+  }, [profile]);
 
   useEffect(() => {
     listStoreAccounts().then((stores) => {
@@ -53,14 +53,14 @@ export default function LiveReportPanel() {
   }, []);
 
   const load = useCallback(async () => {
-    if (!date || !hostKey.trim()) return;
+    if (!date || !hostName) return;
     setLoading(true);
     setError(null);
-    const { report, error: err } = await getLiveReport(date, hostKey.trim());
+    const { report, error: err } = await getLiveReport(date, hostName);
     if (err) setError(missingTableHint(err));
     setSessions(report?.sessions?.length ? report.sessions : [emptySession()]);
     setLoading(false);
-  }, [date, hostKey]);
+  }, [date, hostName]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -110,7 +110,6 @@ export default function LiveReportPanel() {
     const { error: err } = await saveLiveReport(date, hostName.trim(), cleaned, profile?.id ?? null);
     setSaving(false);
     if (err) { setError(missingTableHint(err)); return false; }
-    setHostKey(hostName.trim());
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
     listRecentLiveReports().then(setRecent);
@@ -122,6 +121,24 @@ export default function LiveReportPanel() {
     setWaText(buildLiveWaMessage(date, hostName.trim(), sessions));
     setShowWa(true);
     setCopied(false);
+  }
+
+  async function handleExport() {
+    setExporting(true);
+    setError(null);
+    const reports = await listLiveReportsForMonth(exportMonth);
+    const rows = liveExportRows(reports);
+    if (!rows.length) { setError(`Belum ada report live di bulan ${exportMonth}.`); setExporting(false); return; }
+    const XLSX = await import("xlsx");
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws["!cols"] = [
+      { wch: 12 }, { wch: 10 }, { wch: 6 }, { wch: 10 }, { wch: 11 }, { wch: 12 },
+      { wch: 22 }, { wch: 15 }, { wch: 13 }, { wch: 45 }, { wch: 40 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Report Live");
+    XLSX.writeFile(wb, `report-live-${exportMonth}.xlsx`);
+    setExporting(false);
   }
 
   async function handleCopy() {
@@ -147,7 +164,9 @@ export default function LiveReportPanel() {
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4 grid grid-cols-1 md:grid-cols-2 gap-3">
           <Labeled label="Nama Host">
-            <input value={hostName} onChange={(e) => setHostName(e.target.value)} onBlur={() => setHostKey(hostName.trim())} placeholder="Nama host live" className={INPUT} />
+            <select value={hostName} onChange={(e) => setHostName(e.target.value)} className={INPUT}>
+              {LIVE_HOSTS.map((h) => <option key={h} value={h}>{h}</option>)}
+            </select>
           </Labeled>
           <Labeled label="Tanggal">
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
@@ -185,7 +204,7 @@ export default function LiveReportPanel() {
 
                   <div className="space-y-3">
                     {s.stores.map((x, k) => (
-                      <div key={k} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div key={k} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                         <div className="flex gap-2 items-end mb-2">
                           <div className="flex-1">
                             <Labeled label="Toko">
@@ -274,6 +293,18 @@ export default function LiveReportPanel() {
           </>
         )}
 
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
+          <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Export data live per bulan</h3>
+          <div className="flex gap-2 items-center">
+            <input type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className={INPUT + " max-w-[180px]"} />
+            <button onClick={handleExport} disabled={exporting || !exportMonth}
+              className="btn-bounce inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-sm font-medium hover:border-brand disabled:opacity-50">
+              {exporting ? <Loader2 size={15} className="animate-spin" /> : <FileSpreadsheet size={15} className="text-success" />} Export Excel
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-400 mt-2">Satu baris per toko per sesi: tanggal, host, jam, durasi, toko, GMV, order, barang deal, barang yang dicari.</p>
+        </div>
+
         {recent.length > 0 && (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Report terakhir</h3>
@@ -281,7 +312,7 @@ export default function LiveReportPanel() {
               {recent.map((r) => {
                 const t = liveTotals(r.sessions ?? []);
                 return (
-                  <button key={r.id} onClick={() => { setDate(r.report_date); setHostName(r.host_name); setHostKey(r.host_name); }}
+                  <button key={r.id} onClick={() => { setDate(r.report_date); setHostName(r.host_name); }}
                     className="w-full flex items-center justify-between gap-2 text-left text-sm rounded-lg px-3 py-2 hover:bg-slate-50">
                     <span className="text-slate-700">{r.report_date} · {r.host_name}</span>
                     <span className="text-xs text-slate-500">{fmtHours(t.hours)} · {formatIDR(t.gmv)}</span>
