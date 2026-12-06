@@ -71,7 +71,7 @@ export interface MonthlyStats {
   target: number;
 }
 
-/** Display name: "SHOPEE KLA (Laptop/Tablet/AIO) — Rona" */
+/** Display name: "SHOPEE KLA — Rona" (categories shown only when a store has them) */
 export function storeDisplayName(s: StoreAccount): string {
   const cats = s.categories.filter((c) => c !== "All");
   const catStr = cats.length ? ` (${cats.join("/")})` : "";
@@ -91,10 +91,11 @@ export function storeReportLabel(s: StoreAccount): string {
 }
 
 // Fixed header wording per PIC (as dictated by the owner) — combines their
-// store names into one line, e.g. "Shopee KLA Laptop + Lenovo" for Rona.
+// store names into one line, e.g. "Shopee KLA + Lenovo Authorized" for Rona.
+// Stores are split per PIC by store (not by product category) since Dec 2026.
 const PIC_REPORT_HEADERS: Record<string, string> = {
-  Dina: "Shopee KLA Acc + Tiktok + Gadget Klik",
-  Rona: "Shopee KLA Laptop + Lenovo",
+  Dina: "TikTok Tokped KLA + Gadget Klik",
+  Rona: "Shopee KLA + Lenovo Authorized",
 };
 
 /** Header line for a PIC's combined WA report (store names, not the person's name). */
