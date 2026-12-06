@@ -411,7 +411,8 @@ export function buildPicWaMessage(
   stores: StoreAccount[],
   autoData: {
     revenue_today: number; revenue_total: number; revenue_estimate: number; order_count: number;
-    by_store?: { store_account_id: string; revenue_today: number; revenue_total: number; order_count: number; deal_qty: number }[];
+    deals: { name: string; qty: number }[];
+    by_store?: { store_account_id: string; revenue_today: number; revenue_total: number; order_count: number; deal_qty: number; deals: { name: string; qty: number }[] }[];
   },
   ops: OpsAutoData | null,
   pendingCount: number,
@@ -439,6 +440,21 @@ export function buildPicWaMessage(
     .filter(Boolean);
   const perStore = storeLines.length > 1 ? `\nRincian per Toko :\n${storeLines.join("\n")}\n` : "";
 
+  // Items sold today — grouped per store when the PIC runs several stores.
+  const itemLines = (items: { name: string; qty: number }[]) =>
+    items.length ? items.map((it) => `${it.qty} unit\t${it.name}`).join("\n") : "-";
+  const multiStore = (autoData.by_store ?? []).length > 1;
+  const soldBlock = multiStore
+    ? (autoData.by_store ?? [])
+        .map((b) => {
+          const s = stores.find((x) => x.id === b.store_account_id);
+          return s ? `${storeLabelWithCategory(s)} :\n${itemLines(b.deals)}` : "";
+        })
+        .filter(Boolean)
+        .join("\n\n")
+    : itemLines(autoData.deals);
+  const sold = `\nBarang Terjual Hari Ini :\n${soldBlock}\n`;
+
   return (
     `Report ${header} ${dateStr}\n\n` +
     `Tim Penjualan : ${header}\n` +
@@ -454,6 +470,7 @@ export function buildPicWaMessage(
     `Jumlah Vidio yang di Upload : ${n(manual.videoCount)}\n` +
     `Loss :${list(manual.lossNotes)}\n` +
     perStore +
+    sold +
     `\n` +
     `Operasional :\n` +
     `Total Jumlah Order Hari ini : ${n(ops?.orders_today ?? 0)}\n` +

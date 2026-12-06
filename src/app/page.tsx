@@ -25,6 +25,7 @@ import TopProductsPanel from "@/components/dashboard/TopProductsPanel";
 import WarehouseOrdersPanel from "@/components/warehouse/WarehouseOrdersPanel";
 import WarehouseDbPanel from "@/components/warehouse/WarehouseDbPanel";
 import StockReturnsPanel from "@/components/stock/StockReturnsPanel";
+import LiveReportPanel from "@/components/dashboard/LiveReportPanel";
 import { getActiveTemplate } from "@/lib/imageProcessor";
 import { ProductImage } from "@/types";
 import { NAV, ADMIN_SECTION, ViewId, findSection, viewHref, type NavSection } from "@/components/layout/workspaceNav";
@@ -357,6 +358,8 @@ export default function Home() {
       // ── Stock Management ──
       case "stock-returns":
         return <StockReturnsPanel />;
+      case "live-report":
+        return <LiveReportPanel />;
     }
   }
 

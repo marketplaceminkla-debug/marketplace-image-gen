@@ -3,7 +3,7 @@ import {
   Boxes, PackagePlus, Tag, Percent, ArrowLeftRight,
   Warehouse, ClipboardList, Building2, PackageX,
   Wrench, LayoutTemplate, FileSpreadsheet, Zap, PackageOpen,
-  ShieldCheck, Users, FileText, BarChart2, Award, Trophy,
+  ShieldCheck, Users, FileText, BarChart2, Award, Trophy, Radio,
   type LucideIcon,
 } from "lucide-react";
 
@@ -12,6 +12,7 @@ export type ViewId =
   | "prod-new" | "prod-price" | "prod-fee" | "prod-sku"
   | "wh-orders" | "wh-list"
   | "stock-returns"
+  | "live-report"
   | "ps-template" | "ps-import" | "ps-generate" | "ps-shopee" | "ps-ziptoshopee"
   | "admin-users";
 
@@ -73,6 +74,14 @@ export const NAV: NavSection[] = [
     icon: PackageX,
     items: [
       { id: "stock-returns", label: "Retur & Gagal Kirim", shortLabel: "Retur", description: "Retur & pengiriman gagal", icon: PackageX },
+    ],
+  },
+  {
+    id: "live",
+    label: "Live",
+    icon: Radio,
+    items: [
+      { id: "live-report", label: "Report Live", shortLabel: "Live", description: "Laporan harian host live", icon: Radio },
     ],
   },
   {

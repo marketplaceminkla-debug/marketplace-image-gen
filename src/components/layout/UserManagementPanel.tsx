@@ -12,6 +12,7 @@ const SECTIONS = [
   { id: "warehouse", label: "Multiwarehouse" },
   { id: RESI_ONLY, label: "Multiwarehouse: cuma lihat & print resi" },
   { id: "stock", label: "Stock Management" },
+  { id: "live", label: "Live (Report Live host)" },
   { id: "tools", label: "Tools" },
 ];
 

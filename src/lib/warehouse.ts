@@ -87,6 +87,20 @@ export interface StoreBreakdown {
   revenue_total: number;
   order_count: number;
   deal_qty: number;
+  deals: { name: string; qty: number }[]; // items sold today in this store
+}
+
+/** Items sold across some orders, same names combined: [{ name, qty }]. */
+function sumItems(orders: { items?: string[] | null; item_qtys?: number[] | null }[]): { name: string; qty: number }[] {
+  const map = new Map<string, number>();
+  for (const o of orders) {
+    const names = o.items ?? [];
+    for (let i = 0; i < names.length; i++) {
+      if (!names[i]) continue;
+      map.set(names[i], (map.get(names[i]) ?? 0) + (o.item_qtys?.[i] ?? 1));
+    }
+  }
+  return Array.from(map.entries()).map(([name, qty]) => ({ name, qty }));
 }
 
 /** Aggregate order data across multiple stores (PIC-level). */
@@ -132,6 +146,7 @@ export async function getAutoReportDataForStores(storeIds: string[], date: strin
       revenue_total: monthOrders.filter((o) => o.store_account_id === id).reduce((s, o) => s + (o.revenue ?? 0), 0),
       order_count: today.length,
       deal_qty: today.reduce((s, o) => s + (o.items ?? []).reduce((q: number, name: string, i: number) => q + (name ? (o.item_qtys?.[i] ?? 1) : 0), 0), 0),
+      deals: sumItems(today),
     };
   });
 
