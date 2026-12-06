@@ -5,8 +5,9 @@ import { Radio, Plus, Trash2, Loader2, Send, Copy, Check, X } from "lucide-react
 import { useAuth } from "@/lib/auth";
 import { listStoreAccounts, storeLabelWithCategory, formatIDR } from "@/lib/reporting";
 import {
-  LiveSession, LiveReport, emptySession,
+  LiveSession, LiveStoreResult, LiveReport, emptySession, emptyStoreResult,
   getLiveReport, listRecentLiveReports, saveLiveReport, buildLiveWaMessage,
+  sessionHours, liveTotals, fmtHours,
 } from "@/lib/liveReports";
 
 const INPUT = "w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-brand";
@@ -63,43 +64,53 @@ export default function LiveReportPanel() {
 
   useEffect(() => { load(); }, [load]);
 
+  // ── Session / store / deal editing ──
   function updateSession(i: number, patch: Partial<LiveSession>) {
     setSessions((arr) => arr.map((s, idx) => (idx === i ? { ...s, ...patch } : s)));
   }
   function addSession() { setSessions((arr) => [...arr, emptySession()]); }
   function removeSession(i: number) { setSessions((arr) => (arr.length > 1 ? arr.filter((_, idx) => idx !== i) : [emptySession()])); }
 
-  function addDeal(i: number) {
-    updateSession(i, { deals: [...sessions[i].deals, { name: "", qty: 1 }] });
+  function updateStore(i: number, k: number, patch: Partial<LiveStoreResult>) {
+    setSessions((arr) => arr.map((s, idx) => idx !== i ? s : {
+      ...s, stores: s.stores.map((x, kk) => (kk === k ? { ...x, ...patch } : x)),
+    }));
   }
-  function updateDeal(i: number, j: number, patch: Partial<{ name: string; qty: number }>) {
-    updateSession(i, { deals: sessions[i].deals.map((d, idx) => (idx === j ? { ...d, ...patch } : d)) });
+  function addStore(i: number) {
+    setSessions((arr) => arr.map((s, idx) => (idx === i ? { ...s, stores: [...s.stores, emptyStoreResult()] } : s)));
   }
-  function removeDeal(i: number, j: number) {
-    updateSession(i, { deals: sessions[i].deals.filter((_, idx) => idx !== j) });
+  function removeStore(i: number, k: number) {
+    setSessions((arr) => arr.map((s, idx) => (idx === i ? { ...s, stores: s.stores.filter((_, kk) => kk !== k) } : s)));
+  }
+  function addDeal(i: number, k: number) {
+    updateStore(i, k, { deals: [...sessions[i].stores[k].deals, { name: "", qty: 1 }] });
+  }
+  function updateDeal(i: number, k: number, j: number, patch: Partial<{ name: string; qty: number }>) {
+    updateStore(i, k, { deals: sessions[i].stores[k].deals.map((d, idx) => (idx === j ? { ...d, ...patch } : d)) });
+  }
+  function removeDeal(i: number, k: number, j: number) {
+    updateStore(i, k, { deals: sessions[i].stores[k].deals.filter((_, idx) => idx !== j) });
   }
 
-  const totals = useMemo(() => {
-    const used = sessions.filter((s) => s.store.trim());
-    return {
-      hours: used.reduce((t, s) => t + (s.hours || 0), 0),
-      gmv: used.reduce((t, s) => t + (s.gmv || 0), 0),
-      orders: used.reduce((t, s) => t + (s.orders || 0), 0),
-    };
-  }, [sessions]);
+  const totals = useMemo(() => liveTotals(sessions), [sessions]);
 
   async function handleSave(): Promise<boolean> {
     if (!hostName.trim()) { setError("Isi nama host dulu."); return false; }
-    if (!sessions.some((s) => s.store.trim())) { setError("Pilih minimal satu toko yang di-live."); return false; }
+    if (!sessions.some((s) => s.stores.some((x) => x.store.trim()))) { setError("Isi minimal satu toko yang di-live."); return false; }
     setSaving(true);
     setError(null);
     const cleaned = sessions
-      .filter((s) => s.store.trim())
-      .map((s) => ({ ...s, deals: s.deals.filter((d) => d.name.trim()) }));
+      .map((s) => ({
+        ...s,
+        stores: s.stores
+          .filter((x) => x.store.trim())
+          .map((x) => ({ ...x, deals: x.deals.filter((d) => d.name.trim()) })),
+      }))
+      .filter((s) => s.stores.length);
     const { error: err } = await saveLiveReport(date, hostName.trim(), cleaned, profile?.id ?? null);
-    setHostKey(hostName.trim());
     setSaving(false);
     if (err) { setError(missingTableHint(err)); return false; }
+    setHostKey(hostName.trim());
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
     listRecentLiveReports().then(setRecent);
@@ -128,7 +139,7 @@ export default function LiveReportPanel() {
           </div>
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900">Report Live</h1>
-            <p className="text-sm text-slate-500 mt-1">Laporan harian host live: live di toko mana, berapa jam, GMV, order, barang yang deal, dan barang yang dicari tapi belum ada di etalase.</p>
+            <p className="text-sm text-slate-500 mt-1">Satu sesi live = jam tayang yang sama di beberapa toko sekaligus. Isi jamnya sekali, lalu hasil tiap toko (GMV, order, barang deal, barang yang dicari).</p>
           </div>
         </div>
 
@@ -149,71 +160,90 @@ export default function LiveReportPanel() {
           </div>
         ) : (
           <>
-            {sessions.map((s, i) => (
-              <div key={i} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Live #{i + 1}</h3>
-                  <button onClick={() => removeSession(i)} className="text-slate-300 hover:text-danger" title="Hapus sesi ini">
-                    <Trash2 size={15} />
-                  </button>
-                </div>
+            {sessions.map((s, i) => {
+              const hrs = sessionHours(s);
+              return (
+                <div key={i} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Sesi Live {sessions.length > 1 ? `#${i + 1}` : ""}</h3>
+                    <button onClick={() => removeSession(i)} className="text-slate-300 hover:text-danger" title="Hapus sesi ini">
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <div className="col-span-2 md:col-span-4">
-                    <Labeled label="Live di toko">
-                      <input
-                        list="live-store-options"
-                        value={s.store}
-                        onChange={(e) => updateSession(i, { store: e.target.value })}
-                        placeholder="Pilih atau ketik nama toko (misal: TikTok KLA)"
-                        className={INPUT}
-                      />
+                  <div className="grid grid-cols-3 gap-3 mb-4">
+                    <Labeled label="Jam mulai">
+                      <input type="time" value={s.start} onChange={(e) => updateSession(i, { start: e.target.value })} className={INPUT} />
+                    </Labeled>
+                    <Labeled label="Jam selesai">
+                      <input type="time" value={s.end} onChange={(e) => updateSession(i, { end: e.target.value })} className={INPUT} />
+                    </Labeled>
+                    <Labeled label="Durasi">
+                      <div className="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-900">{hrs > 0 ? fmtHours(hrs) : "–"}</div>
                     </Labeled>
                   </div>
-                  <Labeled label="Durasi (jam)">
-                    <input type="number" min={0} step={0.5} value={s.hours || ""} onChange={(e) => updateSession(i, { hours: parseFloat(e.target.value) || 0 })} placeholder="0" className={INPUT} />
-                  </Labeled>
-                  <Labeled label="Jumlah Order">
-                    <input type="number" min={0} value={s.orders || ""} onChange={(e) => updateSession(i, { orders: parseInt(e.target.value) || 0 })} placeholder="0" className={INPUT} />
-                  </Labeled>
-                  <div className="col-span-2">
-                    <Labeled label="GMV (Rp)">
-                      <input type="number" min={0} value={s.gmv || ""} onChange={(e) => updateSession(i, { gmv: parseInt(e.target.value) || 0 })} placeholder="0" className={INPUT} />
-                      {s.gmv > 0 && <p className="text-[11px] text-slate-400 mt-1 text-right">{formatIDR(s.gmv)}</p>}
-                    </Labeled>
-                  </div>
-                </div>
 
-                <div className="mt-3">
-                  <label className="text-[11px] text-slate-500">Barang yang deal</label>
-                  <div className="mt-1 space-y-1.5">
-                    {s.deals.map((d, j) => (
-                      <div key={j} className="flex gap-1.5">
-                        <input value={d.name} onChange={(e) => updateDeal(i, j, { name: e.target.value })} placeholder={`Nama barang ${j + 1}`} className={INPUT} />
-                        <input
-                          type="number" min={1} value={d.qty} title="Jumlah (qty)"
-                          onChange={(e) => updateDeal(i, j, { qty: Math.max(1, parseInt(e.target.value) || 1) })}
-                          className="shrink-0 w-16 px-2 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 text-center focus:outline-none focus:border-brand"
-                        />
-                        <button onClick={() => removeDeal(i, j)} className="shrink-0 w-9 rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-danger flex items-center justify-center">
-                          <X size={15} />
-                        </button>
+                  <div className="space-y-3">
+                    {s.stores.map((x, k) => (
+                      <div key={k} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                        <div className="flex gap-2 items-end mb-2">
+                          <div className="flex-1">
+                            <Labeled label="Toko">
+                              <input list="live-store-options" value={x.store} onChange={(e) => updateStore(i, k, { store: e.target.value })}
+                                placeholder="Nama toko" className={INPUT + " font-semibold"} />
+                            </Labeled>
+                          </div>
+                          <button onClick={() => removeStore(i, k)} className="shrink-0 mb-1 text-slate-300 hover:text-danger" title="Hapus toko ini dari sesi">
+                            <X size={16} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <Labeled label="GMV (Rp)">
+                            <input type="number" min={0} value={x.gmv || ""} onChange={(e) => updateStore(i, k, { gmv: parseInt(e.target.value) || 0 })} placeholder="0" className={INPUT} />
+                            {x.gmv > 0 && <p className="text-[11px] text-slate-400 mt-1 text-right">{formatIDR(x.gmv)}</p>}
+                          </Labeled>
+                          <Labeled label="Jumlah Order">
+                            <input type="number" min={0} value={x.orders || ""} onChange={(e) => updateStore(i, k, { orders: parseInt(e.target.value) || 0 })} placeholder="0" className={INPUT} />
+                          </Labeled>
+                        </div>
+
+                        <div className="mt-2">
+                          <label className="text-[11px] text-slate-500">Barang yang deal</label>
+                          <div className="mt-1 space-y-1.5">
+                            {x.deals.map((d, j) => (
+                              <div key={j} className="flex gap-1.5">
+                                <input value={d.name} onChange={(e) => updateDeal(i, k, j, { name: e.target.value })} placeholder={`Nama barang ${j + 1}`} className={INPUT} />
+                                <input
+                                  type="number" min={1} value={d.qty} title="Jumlah (qty)"
+                                  onChange={(e) => updateDeal(i, k, j, { qty: Math.max(1, parseInt(e.target.value) || 1) })}
+                                  className="shrink-0 w-16 px-2 py-2 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 text-center focus:outline-none focus:border-brand"
+                                />
+                                <button onClick={() => removeDeal(i, k, j)} className="shrink-0 w-9 rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-danger flex items-center justify-center">
+                                  <X size={15} />
+                                </button>
+                              </div>
+                            ))}
+                            <button onClick={() => addDeal(i, k)} className="inline-flex items-center gap-1 text-xs font-medium text-brand-hover hover:underline">
+                              <Plus size={13} /> Tambah barang
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-2">
+                          <Labeled label="Dicari user tapi tidak ada di etalase (satu per baris)">
+                            <textarea value={x.missing} onChange={(e) => updateStore(i, k, { missing: e.target.value })} rows={2}
+                              placeholder="Kosongkan jika tidak ada" className={INPUT + " resize-y"} />
+                          </Labeled>
+                        </div>
                       </div>
                     ))}
-                    <button onClick={() => addDeal(i)} className="inline-flex items-center gap-1 text-xs font-medium text-brand-hover hover:underline">
-                      <Plus size={13} /> Tambah barang
+                    <button onClick={() => addStore(i)} className="inline-flex items-center gap-1 text-xs font-medium text-brand-hover hover:underline">
+                      <Plus size={13} /> Tambah toko di sesi ini
                     </button>
                   </div>
                 </div>
-
-                <div className="mt-3">
-                  <Labeled label="Dicari user tapi tidak ada di etalase (satu barang per baris)">
-                    <textarea value={s.missing} onChange={(e) => updateSession(i, { missing: e.target.value })} rows={3}
-                      placeholder="Kosongkan jika tidak ada" className={INPUT + " resize-y"} />
-                  </Labeled>
-                </div>
-              </div>
-            ))}
+              );
+            })}
 
             <datalist id="live-store-options">
               {storeOptions.map((n) => <option key={n} value={n} />)}
@@ -221,11 +251,11 @@ export default function LiveReportPanel() {
 
             <button onClick={addSession}
               className="w-full py-2.5 rounded-xl border border-dashed border-slate-300 text-slate-500 hover:text-brand-hover hover:border-brand text-sm font-medium flex items-center justify-center gap-1.5 mb-4">
-              <Plus size={15} /> Tambah live di toko lain
+              <Plus size={15} /> Tambah sesi live lain (jam berbeda)
             </button>
 
             <div className="grid grid-cols-3 gap-2 mb-4">
-              <Stat label="Total Durasi" value={`${totals.hours.toLocaleString("id-ID")} jam`} />
+              <Stat label="Total Durasi" value={fmtHours(totals.hours)} />
               <Stat label="Total GMV" value={formatIDR(totals.gmv)} />
               <Stat label="Total Order" value={String(totals.orders)} />
             </div>
@@ -249,12 +279,12 @@ export default function LiveReportPanel() {
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-3">Report terakhir</h3>
             <div className="space-y-1">
               {recent.map((r) => {
-                const gmv = (r.sessions ?? []).reduce((t, s) => t + (s.gmv || 0), 0);
+                const t = liveTotals(r.sessions ?? []);
                 return (
                   <button key={r.id} onClick={() => { setDate(r.report_date); setHostName(r.host_name); setHostKey(r.host_name); }}
                     className="w-full flex items-center justify-between gap-2 text-left text-sm rounded-lg px-3 py-2 hover:bg-slate-50">
                     <span className="text-slate-700">{r.report_date} · {r.host_name}</span>
-                    <span className="text-xs text-slate-500">{(r.sessions ?? []).length} toko · {formatIDR(gmv)}</span>
+                    <span className="text-xs text-slate-500">{fmtHours(t.hours)} · {formatIDR(t.gmv)}</span>
                   </button>
                 );
               })}
